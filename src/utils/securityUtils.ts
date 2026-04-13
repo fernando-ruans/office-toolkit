@@ -73,9 +73,15 @@ export function decodeJWT(token: string) {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error('Token JWT inválido');
-    
-    const header = JSON.parse(base64Decode(parts[0]));
-    const payload = JSON.parse(base64Decode(parts[1]));
+
+    const decodeBase64UrlJson = (part: string) => {
+      const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+      return JSON.parse(base64Decode(padded));
+    };
+
+    const header = decodeBase64UrlJson(parts[0]);
+    const payload = decodeBase64UrlJson(parts[1]);
     
     return { header, payload, valid: true };
   } catch (e: any) {

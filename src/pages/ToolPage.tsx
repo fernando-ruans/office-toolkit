@@ -123,6 +123,49 @@ function getTextOutputName(toolId: string): string {
   }
 }
 
+async function readTextFile(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+
+  if (bytes.length >= 2) {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+      return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+    }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+    }
+  }
+
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+
+  const sampleSize = Math.min(bytes.length, 4096);
+  let oddNulls = 0;
+  let evenNulls = 0;
+
+  for (let i = 0; i < sampleSize; i++) {
+    if (bytes[i] === 0) {
+      if (i % 2 === 0) evenNulls++;
+      else oddNulls++;
+    }
+  }
+
+  const threshold = sampleSize > 0 ? sampleSize * 0.2 : 0;
+  if (oddNulls > threshold) return new TextDecoder('utf-16le').decode(bytes);
+  if (evenNulls > threshold) return new TextDecoder('utf-16be').decode(bytes);
+
+  const utf8Text = new TextDecoder('utf-8').decode(bytes);
+  const utf8Errors = (utf8Text.match(/�/g) || []).length;
+
+  if (utf8Errors === 0) return utf8Text;
+
+  const latin1Text = new TextDecoder('windows-1252').decode(bytes);
+  const latin1Errors = (latin1Text.match(/�/g) || []).length;
+
+  return latin1Errors <= utf8Errors ? latin1Text : utf8Text;
+}
+
 async function getImageDimensions(file: File): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -502,19 +545,19 @@ export default function ToolPage() {
       } else if (tool.id === 'csv-to-excel') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo CSV');
         setStatus('Convertendo CSV para XLSX...');
-        outputBlobs = [csvToExcel(await files[0].text())];
+        outputBlobs = [csvToExcel(await readTextFile(files[0]))];
       } else if (tool.id === 'csv-to-json') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo CSV');
         setStatus('Convertendo CSV para JSON...');
-        outputText = csvToJSON(await files[0].text());
+        outputText = csvToJSON(await readTextFile(files[0]));
       } else if (tool.id === 'json-to-csv') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo JSON');
         setStatus('Convertendo JSON para CSV...');
-        outputText = jsonToCSV(await files[0].text());
+        outputText = jsonToCSV(await readTextFile(files[0]));
       } else if (tool.id === 'json-to-excel') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo JSON');
         setStatus('Convertendo JSON para XLSX...');
-        outputBlobs = [jsonToExcel(await files[0].text())];
+        outputBlobs = [jsonToExcel(await readTextFile(files[0]))];
       } else if (tool.id === 'merge-csv') {
         if (files.length < 2) throw new Error('Selecione ao menos 2 CSVs');
         setStatus('Mesclando CSVs...');
@@ -522,19 +565,19 @@ export default function ToolPage() {
       } else if (tool.id === 'txt-to-pdf') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo TXT');
         setStatus('Convertendo TXT para PDF...');
-        outputBlobs = [textToPDF(await files[0].text())];
+        outputBlobs = [textToPDF(await readTextFile(files[0]))];
       } else if (tool.id === 'html-to-pdf') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo HTML');
         setStatus('Convertendo HTML para PDF...');
-        outputBlobs = [await htmlToPDF(await files[0].text())];
+        outputBlobs = [await htmlToPDF(await readTextFile(files[0]))];
       } else if (tool.id === 'md-to-html') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo Markdown');
         setStatus('Convertendo Markdown para HTML...');
-        outputText = await markdownToHTML(await files[0].text());
+        outputText = await markdownToHTML(await readTextFile(files[0]));
       } else if (tool.id === 'md-to-pdf') {
         if (files.length !== 1) throw new Error('Selecione 1 arquivo Markdown');
         setStatus('Convertendo Markdown para PDF...');
-        outputBlobs = [await markdownToPDF(await files[0].text())];
+        outputBlobs = [await markdownToPDF(await readTextFile(files[0]))];
       } else if (tool.id === 'lorem-ipsum') {
         outputText = generateLoremIpsum(loremCount);
       } else if (tool.id === 'text-to-slug') {

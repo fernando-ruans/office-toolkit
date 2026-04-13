@@ -142,15 +142,51 @@ export async function pdfToImages(file: File): Promise<Blob[]> {
 
 export async function imagesToPDF(files: File[]): Promise<Blob> {
   const pdfDoc = await PDFDocument.create();
+
+  const toPngBytes = async (file: File): Promise<Uint8Array> => {
+    const url = URL.createObjectURL(file);
+
+    try {
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Falha ao carregar imagem para PDF'));
+        img.src = url;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth || image.width;
+      canvas.height = image.naturalHeight || image.height;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas context unavailable');
+
+      ctx.drawImage(image, 0, 0);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((result) => {
+          if (result) resolve(result);
+          else reject(new Error('Falha ao converter imagem para PNG'));
+        }, 'image/png');
+      });
+
+      return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
   
   for (const file of files) {
     const bytes = await file.arrayBuffer();
     let image;
-    
+
     if (file.type === 'image/png') {
       image = await pdfDoc.embedPng(bytes);
-    } else {
+    } else if (file.type === 'image/jpeg' || file.type === 'image/jpg') {
       image = await pdfDoc.embedJpg(bytes);
+    } else {
+      const pngBytes = await toPngBytes(file);
+      image = await pdfDoc.embedPng(pngBytes);
     }
     
     const page = pdfDoc.addPage([image.width, image.height]);

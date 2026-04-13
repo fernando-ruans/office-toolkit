@@ -15,6 +15,39 @@ export default function DropZone({ onFilesDrop, acceptTypes = [], multiple = tru
   const [isDragging, setIsDragging] = useState(false);
   const [dragCounter, setDragCounter] = useState(0);
 
+  const filterAcceptedFiles = useCallback((files: File[]) => {
+    return files.filter((file) => {
+      if (maxSize && file.size > maxSize) return false;
+      if (acceptTypes.length === 0) return true;
+
+      return acceptTypes.some((type) => {
+        if (type.startsWith('.')) {
+          return file.name.toLowerCase().endsWith(type.toLowerCase());
+        }
+
+        if (type.endsWith('/*')) {
+          return file.type.startsWith(type.replace('*', ''));
+        }
+
+        return file.type === type;
+      });
+    });
+  }, [acceptTypes, maxSize]);
+
+  const handleIncomingFiles = useCallback((incomingFiles: File[]) => {
+    if (incomingFiles.length === 0) return;
+
+    const filtered = filterAcceptedFiles(incomingFiles);
+    if (filtered.length === 0) return;
+
+    if (!multiple && filtered.length > 1) {
+      onFilesDrop([filtered[0]]);
+      return;
+    }
+
+    onFilesDrop(filtered);
+  }, [filterAcceptedFiles, multiple, onFilesDrop]);
+
   const handleDragEnter = useCallback((e: DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -44,23 +77,8 @@ export default function DropZone({ onFilesDrop, acceptTypes = [], multiple = tru
     setDragCounter(0);
 
     const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
-
-    const filtered = files.filter(file => {
-      if (maxSize && file.size > maxSize) return false;
-      if (acceptTypes.length === 0) return true;
-      return acceptTypes.some(type => {
-        if (type.startsWith('.')) return file.name.toLowerCase().endsWith(type.toLowerCase());
-        return file.type.startsWith(type.replace('/*', '/'));
-      });
-    });
-
-    if (!multiple && filtered.length > 1) {
-      onFilesDrop([filtered[0]]);
-    } else {
-      onFilesDrop(filtered);
-    }
-  }, [acceptTypes, maxSize, multiple, onFilesDrop]);
+    handleIncomingFiles(files);
+  }, [handleIncomingFiles]);
 
   if (hero) {
     return (
@@ -79,10 +97,8 @@ export default function DropZone({ onFilesDrop, acceptTypes = [], multiple = tru
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           onChange={(e) => {
             const files = Array.from(e.target.files || []);
-            if (files.length > 0) {
-              if (!multiple && files.length > 1) onFilesDrop([files[0]]);
-              else onFilesDrop(files);
-            }
+            handleIncomingFiles(files);
+            e.target.value = '';
           }}
           accept={acceptTypes.join(',')}
           multiple={multiple}
@@ -112,10 +128,8 @@ export default function DropZone({ onFilesDrop, acceptTypes = [], multiple = tru
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
-          if (files.length > 0) {
-            if (!multiple && files.length > 1) onFilesDrop([files[0]]);
-            else onFilesDrop(files);
-          }
+          handleIncomingFiles(files);
+          e.target.value = '';
         }}
         accept={acceptTypes.join(',')}
         multiple={multiple}

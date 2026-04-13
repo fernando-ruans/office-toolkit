@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import jsPDF from 'jspdf';
+import { marked } from 'marked';
 
 export async function wordToText(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer();
@@ -129,51 +130,83 @@ export function mergeCSV(files: File[]): Promise<string> {
 }
 
 export async function markdownToHTML(text: string): Promise<string> {
-  // Simple markdown parser
-  return text
-    .replace(/^### (.*$)/gm, '<h3>$1</h3>')
-    .replace(/^## (.*$)/gm, '<h2>$1</h2>')
-    .replace(/^# (.*$)/gm, '<h1>$1</h1>')
-    .replace(/\*\*(.*)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.*)\*/g, '<em>$1</em>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\n/g, '<br>');
+  return marked.parse(text || '', {
+    gfm: true,
+    breaks: true,
+    async: false,
+  }) as string;
 }
 
 export function textToPDF(text: string): Blob {
-  const pdf = new jsPDF();
+  const sanitizeForPdf = (input: string) => {
+    return (input || '')
+      .replace(/[\u00a0]/g, ' ')
+      .replace(/[“”]/g, '"')
+      .replace(/[‘’]/g, "'")
+      .replace(/[–—]/g, '-')
+      .replace(/…/g, '...')
+      .replace(/[→⇒]/g, '->')
+      .replace(/[←⇐]/g, '<-')
+      .replace(/[•◦▪]/g, '-')
+      .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+      .replace(/[^\x09\x0A\x0D\x20-\xFF]/g, '');
+  };
+
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(11);
+
   const margin = 12;
   const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
   const maxWidth = pageWidth - margin * 2;
+  const lineHeight = 6;
 
-  const lines = pdf.splitTextToSize(text || '', maxWidth);
-  let y = 20;
+  const safeText = sanitizeForPdf((text || '').replace(/\r\n/g, '\n'));
+  const paragraphs = safeText.split('\n');
+  let y = 16;
 
-  lines.forEach((line: string) => {
-    if (y > 280) {
-      pdf.addPage();
-      y = 20;
+  for (const paragraph of paragraphs) {
+    const lines = pdf.splitTextToSize(paragraph || ' ', maxWidth) as string[];
+
+    for (const line of lines) {
+      if (y > pageHeight - margin) {
+        pdf.addPage();
+        y = 16;
+      }
+      pdf.text(line, margin, y);
+      y += lineHeight;
     }
-    pdf.text(line, margin, y);
-    y += 7;
-  });
+
+    y += 1.5;
+  }
 
   const arrayBuffer = pdf.output('arraybuffer');
   return new Blob([arrayBuffer], { type: 'application/pdf' });
 }
 
 export async function htmlToPDF(html: string): Promise<Blob> {
-  const plainText = html
+  const normalized = (html || '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(h[1-6]|p|div|li|tr|blockquote|pre|ul|ol|table)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '- ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/\t/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  const textarea = document.createElement('textarea');
+  textarea.innerHTML = normalized;
+  const plainText = textarea.value;
 
   return textToPDF(plainText);
 }
 
 export async function markdownToPDF(markdown: string): Promise<Blob> {
-  const html = await markdownToHTML(markdown);
-  return htmlToPDF(html);
+  const html = await markdownToHTML(markdown || '');
+  return htmlToPDF(html || '');
 }
