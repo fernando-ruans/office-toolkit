@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#6366f1"/>
+  <rect x="40" y="40" width="432" height="432" rx="72" fill="#818cf8"/>
+  <text x="256" y="340" font-size="240" text-anchor="middle" fill="white" font-family="Arial, sans-serif" font-weight="bold">OT</text>
+</svg>
